@@ -28,6 +28,15 @@ test('figures that matter match the official PDFs', () => {
   for (const row of [/24\. Iron Ore.*Fifteen per cent/, /11\. Chromite: Fifteen per cent/, /13\. Copper: Four point six two per cent/, /\(i\)Primary: Four per cent of London Bullion/, /By-product Gold: Three point three per cent/, /L\.D\. Grade.*: Ninety rupees per tonne; \(ii\)Others: Eighty rupees/, /Above 25 per cent P2O5: Twelve and half per cent/]) assert.match(royalty, row);
 });
 
+test('each grade keeps its own rate', () => {
+  const royalty = text(mmdr, 'Second Schedule');
+  for (const row of [/\(i\) Apatite: Five per cent/, /\(a\) Above 25 per cent P2O5: Twelve and half/, /10A\. Cobalt: \(i\) Primary: Four.*\(ii\) By-product: Two/, /\(iii\) Osmium: Four per cent of Osmium-Preis/]) assert.match(royalty, row);
+  assert.match(text(mmdr, 'First Schedule'), /1\. Asbestos\. 2\. Bauxite\. 3\. Chrome ore\. 4\. Copper/);
+  assert.match(text(osh, 'Third Schedule'), /Toxic nephritis\.$/);
+  assert.match(text(mmdr, '4A'), /\[Omitted\]/);
+  assert.match(osh.sections.find((s) => s.n === '67').chapter, /Part IV: MINES/);
+});
+
 test('no royalty item has lost its rate, apart from coal, which has none in the table', () => {
   const rows = mmdr.sections.find((s) => s.n === 'Second Schedule').parts.map((p) => p[0]).filter((t) => /^\d+/.test(t) && !/^\d+\. \*+Rates/.test(t));
   assert.equal(rows.length, 75);

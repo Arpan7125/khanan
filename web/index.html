@@ -4,15 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'">
-<title>Khanan: ask India's mining laws</title>
+<title>Khanan: ask India’s mining laws</title>
 <meta name="description" content="Ask a question about mining in India and read the exact words of the law, with the section to cite.">
 <meta name="theme-color" content="#e6ebe7">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
+<noscript><link rel="stylesheet" href="nojs.css"></noscript>
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to the question box</a>
+<a class="skip" href="#q">Skip to the question box</a>
 <header class="top">
   <a class="name" href="#/">Khanan</a>
   <nav aria-label="Main"><a href="#/laws">Read the laws</a><a href="#/about">About</a></nav>
@@ -33,7 +34,7 @@
     </div>
     <figure class="pit">
       <canvas id="pit" aria-hidden="true"></canvas>
-      <figcaption id="pitnote">Each block is one section of law. Turn the pit, or pick a block to read it.</figcaption>
+      <figcaption id="pitnote">Each block is one section of law: red for the MMDR Act, green for the OSH Code. Turn the pit, or pick a block to read it.</figcaption>
     </figure>
   </section>
   <p id="status" class="status" role="status"></p>

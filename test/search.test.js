@@ -33,11 +33,49 @@ test('the exact paragraph is cited', () => {
   assert.match(ask('royalty on iron ore').results[0].parts[0].where, /item 24$/);
 });
 
+test('questions a reviewer found answered wrongly', () => {
+  for (const [q, id, at] of [
+    ['How long does a mining lease last?', 'mmdr-8a', '8A(2)'], ['How long does a coal mining lease last?', 'mmdr-8', '8(2)'],
+    ['Hours in a week?', 'osh-25', '25(1)(b)'], ['How many hours can I work underground?', 'osh-25', '25(1), proviso (i)'],
+    ['Can I sell my mining lease?', 'mmdr-12a', '12A(2)'], ['Time limit to report a death?', 'osh-10', '10(1)'],
+    ['Can a 16 year old work?', 'osh-70', '70(2)'], ['Maximum area for a coal lease?', 'mmdr-6', '6(1)(b)'],
+    ['Fine for mining without a licence?', 'mmdr-21', '21(1)'], ['Can I appeal a cancelled lease?', 'mmdr-30', ''],
+    ['How do I apply for a mining lease?', 'mmdr-10', '10(1)'], ['What is a mine?', 'osh-2', '2(1)(zl)'],
+  ]) {
+    const r = ask(q).results[0];
+    assert.equal(r?.s.id, id, q);
+    if (at) assert.ok(r.best.some((i) => r.parts.find((p) => p.i === i).where === `section ${at}`), `${q}: ${r.best.map((i) => r.parts.find((p) => p.i === i).where)}`);
+  }
+  for (const q of ['Can trade unions send a member to the safety committee?', 'Can a UK company get a mining lease?', 'What happens to traffic in a mine?']) assert.notEqual(ask(q).reason, 'outside', q);
+  assert.ok(notes('How many hours can a miner work?', ask('How many hours can a miner work?').results).some((n) => /left to government rules/.test(n.text)));
+});
+
+test('numbers in ordinary sentences are not section numbers', () => {
+  for (const [q, id] of [['What does section 25 of the OSH Code say?', 'osh-25'], ['section 5 of MMDR', 'mmdr-5'], ['Section 21 in MMDR Act', 'mmdr-21'], ['section 23-A mmdr', 'mmdr-23a'], ['s. 12A of the MMDR Act', 'mmdr-12a']]) assert.deepEqual(ids(q), [id], q);
+  for (const q of ['What is a miner\'s 8 hour shift?', 'worker’s 12 hour day', 'company\'s 20 year lease']) assert.notEqual(ask(q).kind, 'section', q);
+});
+
 test('places follow the numbering, with provisos and explanations named', () => {
   const where = (law, n) => places(index.sections.find((s) => s.id === `${law}-${n}`).section).map((p) => p.where);
   assert.ok(where('osh', '25').includes('section 25(3)(i)(a)'));
-  assert.ok(where('osh', '25').includes('section 25(1), Explanation') || where('osh', '25').some((w) => /25\(1\).*Explanation/.test(w)));
+  assert.ok(where('osh', '25').includes('section 25(1), Explanation (b)(iv)'));
+  assert.ok(where('osh', '38').includes('section 38(1)(B)(q)'));
+  assert.ok(where('mmdr', '21').includes('section 21(4-A)'));
+  assert.ok(where('mmdr', '6').includes('section 6(1)(b), proviso'));
+  for (const w of ['(w)', '(zl)', '(zzj)', '(zzl)']) assert.ok(where('osh', '2').includes(`section 2(1)${w}`), w);
   assert.ok(where('mmdr', '8a').includes('section 8A(7A)'));
+});
+
+test('the labels agree with the indents of the labour code', () => {
+  let odd = 0;
+  for (const { s } of index.sections.filter((x) => x.law.id === 'osh' && x.section.kind === 'section').map((x) => ({ s: x.section }))) {
+    for (const p of places(s)) {
+      const inner = p.where.replace(/^section \w+/, '');
+      if (!/^\(\w+\)/.test(p.text) || inner.includes(',') || /^\(\d+\)\s*\(/.test(p.text)) continue;
+      if ((inner.match(/\(/g) || []).length - (/^\(\d/.test(inner) ? 1 : 0) !== s.parts[p.i][2]) odd++;
+    }
+  }
+  assert.ok(odd <= 3, `${odd} labels disagree`);
 });
 
 test('a section asked for by number is opened', () => {

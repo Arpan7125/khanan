@@ -25,10 +25,10 @@ export function createPit(canvas, sections, { pick, hover }) {
   }
 
   let yaw = calm.matches ? 0.62 : -0.5, goal = 0.62, width = 0, height = 0, scale = 1, over = null, running = false, shapes = [];
-  const PITCH = 0.72, sin = Math.sin(PITCH), cos = Math.cos(PITCH);
+  const PITCH = 0.84, sin = Math.sin(PITCH), cos = Math.cos(PITCH);
   const point = (x, y, z) => {
     const a = x * Math.cos(yaw) - z * Math.sin(yaw), b = x * Math.sin(yaw) + z * Math.cos(yaw);
-    return [width / 2 + a * scale, height * 0.43 + (b * sin - y * cos) * scale];
+    return [width / 2 + a * scale, height * 0.47 + (b * sin - y * cos) * scale];
   };
   const shade = (rgb, k) => `rgb(${rgb.map((v) => Math.round(Math.min(255, v * k))).join(' ')})`;
 
@@ -40,7 +40,7 @@ export function createPit(canvas, sections, { pick, hover }) {
     const ground = [[-floor, -floor], [floor, -floor], [floor, floor], [-floor, floor]].map(([x, z]) => point(x, FLOOR, z));
     fill(ground, shade(tone.osh, 0.5));
     for (const c of [...cells].sort((a, b) => depth(a) - depth(b))) {
-      const lit = c.rise > 0.02, r = 0.46, y = c.top + c.rise * 2.6;
+      const lit = c.rise > 0.02, r = 0.46, y = c.top + c.rise * 3.6;
       const rgb = lit ? tone.found : tone[c.s.law.id];
       const k = (c === over ? 1.5 : 1) * (lit ? 1 : 0.86 + 0.14 * ((c.x * 7 + c.z * 13) % 3));
       const corner = [[-r, -r], [r, -r], [r, r], [-r, r]].map(([dx, dz]) => [c.x + dx, c.z + dz]);
@@ -86,7 +86,7 @@ export function createPit(canvas, sections, { pick, hover }) {
     canvas.height = Math.round(box.height * dense);
     g.setTransform(dense, 0, 0, dense, 0, 0);
     [width, height] = [box.width, box.height];
-    scale = Math.min(width / 25, height / 21.5);
+    scale = Math.min(width / 25, height / 24);
     wake();
   }).observe(canvas);
 

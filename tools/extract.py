@@ -22,7 +22,7 @@ for name, path in (('mmdr', MMDR), ('osh', OSH)):
 def tidy(text):
     text = text.replace('\u00ad', '').replace('\u00a0', ' ').replace('\uf02d', '-')
     text = re.sub(r'\s+', ' ', text)
-    text = re.sub(r'\(\s*(\w{1,5})\s*\)', r'(\1)', text)
+    text = re.sub(r'\(\s*([\w-]{1,5})\s*\)', r'(\1)', text)
     text = re.sub(r'\s+([,;.:)])', r'\1', text)
     text = re.sub(r'([a-z])— ?', r'\1— ', text)
     return text.strip()
@@ -60,7 +60,7 @@ def lines(page, keep):
     return out
 
 
-MARK = re.compile(r'^\(?(\d{1,3}|[a-z]{1,4}|[ivxlc]+|[A-Z]{1,2})\)|^(Provided|Explanation|Notes?\b|Illustration)')
+MARK = re.compile(r'^\(?(\d{1,3}(-?[A-Z]{1,2})?|[a-z]{1,4}|[a-z]{1,2}-[a-z]{1,2}|[ivxlc]+|[A-Z]{1,2})\)|^[ivx]+\. |^(Provided|Explanation|Notes?\b|Illustration)')
 
 
 class Act:
@@ -71,27 +71,55 @@ class Act:
         self.now = {'n': number, 'title': tidy(title), 'chapter': chapter, 'page': page, 'kind': kind, 'parts': []}
         self.sections.append(self.now)
 
-    def add(self, text, page, fresh):
+    def add(self, text, page, fresh, depth=None):
         text = tidy(text)
         if not text or self.now is None:
             return
         parts = self.now['parts']
         if parts and fresh == 'page':  # the first line of a page goes on with the last one of the page before it
-            fresh = bool(re.search(r'[.;:—-]$|(and|or)$', parts[-1][0]))
+            fresh = bool(re.search(r'[.;:—-]$|[;,] ?(and|or)$', parts[-1][0]))
         refers = parts and re.search(r'(section|clause|paragraph|Part)s?$', parts[-1][0])  # "sub-section" + "(4) of ..."
         joined = parts and (refers or not (MARK.match(text) or fresh))
         if joined:
             glue = '' if parts[-1][0].endswith('-') and text[0].islower() else ' '
             parts[-1][0] = tidy(parts[-1][0] + glue + text)
         else:
-            parts.append([text, page])
+            parts.append([text, page] + ([depth] if depth is not None else []))
+
+
+def strip_marks(text):
+    text = re.sub(r'\[\s*(omitted)\s*\]', '\x01\\1\x02', text, flags=re.I)  # a clause that is gone stays marked as gone
+    text = re.sub(r'\](?=\w)', ' ', text).replace('[', '').replace(']', '')
+    return text.replace('\x01', '[').replace('\x02', ']').replace('licence s,', 'licences,').replace('licence s ', 'licences ')
+
+
+# Words that close a whole list but are printed straight after its last clause, and marks that share a line: (section, before, after).
+SPLIT = [
+    ('10B', 'for any reason whatsoever,', 'the Central Government may require'), ('10BA', 'for any reason whatsoever.', 'The Central Government may require'),
+    ('11', 'for any reason whatsoever,', 'the Central Government may require'), ('11A', 'two or more companies,', 'to carry on coal or lignite'),
+    ('11A', 'such mines;', 'such other conditions'), ('12', 'exploration licenses.', 'in each of which'),
+    ('26', 'subordinate to a State Government;', 'as may be specified in the notification'),
+    ('15B', 'other than minor mineral;', '(iii) regulation of such lease'),
+]
+
+
+def split_lists(sections):
+    for number, before, after in SPLIT:
+        parts = next(s for s in sections if s['n'] == number)['parts']
+        for i, (text, page) in enumerate(parts):
+            found = re.search(re.escape(before) + r'[\s`\\]*(?=' + re.escape(after) + ')', text)
+            if found:
+                parts[i:i + 1] = [[text[:found.start()] + before, page], [text[found.end():], page]]
+                break
+        else:
+            sys.exit(f'{number}: "{before} {after}" is not there')
 
 
 # ---------- Mines and Minerals (Development and Regulation) Act, 1957 ----------
 def read_mmdr():
     act, chapter, heading, title, before = Act(), '', [], None, (0, '')
     doc = pymupdf.open(MMDR)
-    clean = lambda t: re.sub(r'\](?=\w)', ' ', t).replace('[', '').replace(']', '')  # the brackets only mark changes, which the notes explain
+    clean = strip_marks  # the brackets only mark changes, which the notes explain
     # Notes are set in 9 points, and the small numbers that point to them in 8.
     keep = lambda s: s['size'] > 9.5 and s['bbox'][1] < 775
     for number in range(3, 51):
@@ -124,6 +152,7 @@ def read_mmdr():
             if before[0] and text:
                 title = None
                 act.add(text, number, gap)
+    split_lists(act.sections)
     read_schedules(doc, act, lambda t: tidy(clean(t)))
     for s in act.sections:
         s['title'] = s['title'].rstrip('. ')
@@ -157,10 +186,24 @@ def clean_words(text):
     return text.replace('[', ' ').replace(']', ' ')
 
 
+# Rows whose grades and rates the table does not line up; the words are compared with the ones read from the page.
+def by_product(name, metal):
+    ore = f'{metal} metal contained in the ore produced.'
+    price = f'per cent. of the average sale price of {metal} metal chargeable on the'
+    return f'{name}: (i) Primary: Four {price} {ore} (ii) By-product: Two {price} by-product {ore}'
+
+
+PAIRED = {
+    '1': 'Apatite and Rock Phosphate: (i) Apatite: Five per cent of average sale price on ad valorem basis. (ii) Rock Phosphate: (a) Above 25 per cent P2O5: Twelve and half per cent of average sale price on ad valorem basis. (b) Up to 25 per cent P2O5: Six per cent of average sale price on advalorem basis.',
+    '10A': by_product('Cobalt', 'Cobalt'), '41A': by_product('Selenium', 'Selenium'),
+    '47A': by_product('Tantalum (produced from ores other than Columbite-tantalite)', 'Tantalum'),
+    '48A': by_product('Titanium (produced from ores other than Brown Ilmenite (Leucoxene), Ilmenite and Rutile occurring in Beach Sand Minerals found in teri or beach sands)', 'Titanium'),
+    '35-A': 'Platinum Group of Metals: (i) Platinum and Palladium: Four Per cent of London Bullion Market Association price chargeable on the Platinum and Palladium metals in ore produced; (ii) Rhodium, Iridium and Ruthenium: Four per cent of Johnsom Matthey Precious Metals Management price chargeable on the Rhodium, Iridium and Ruthenium metals in ore produced; (iii) Osmium: Four per cent of Osmium-Preis.com price chargeable on the Osmium metal in ore produced.',
+}
 ROYALTY = 'Equivalent to the royalty payable'
 TYPED = {
     'Sixth Schedule': [
-        ('(i) For non-auctioned captive mines (other than coal and lignite), additional amount:', 64),
+        ('(i) For non-auctioned captive mines (other than coal and lignite):', 64),
         ('1. Bauxite: (i) Metallurgical Grade: Equivalent to one hundred and fifty per cent. of the royalty payable; (ii) Non-Metallurgical Grade: ' + ROYALTY, 64),
         ('2. Chromite: (i) Up to forty per cent. of Cr2O3: ' + ROYALTY + '; (ii) forty per cent. and more of Cr2O3 and concentrates: Equivalent to two hundred per cent. of the royalty payable', 64),
         ('3. Iron ore: (i) Lumps, ROM and concentrates: Equivalent to two hundred and fifty per cent. of the royalty payable; (ii) Fines: Equivalent to one hundred and fifty per cent. of the royalty payable', 64),
@@ -178,10 +221,13 @@ TYPED = {
         ('(iv) For captive coal and lignite mines that were auctioned and allotted with condition allowing sale of coal up to twenty-five per cent. of annual production: (a) for sale of coal up to twenty-five per cent of annual production: Additional amount payable as per the condition mentioned in the tender document or allotment document; (b) for sale of coal more than twenty-five per cent. and up to fifty per cent of annual production: Fifty per cent. of the royalty payable', 65),
     ],
     'Eighth Schedule': [
-        ('Additional amount in case the included mineral is a mineral specified in Part-D of the First Schedule or the Seventh Schedule: (i) Auctioned mining lease: Nil. (ii) Non-auctioned mining lease: Nil. (iii) Coal and lignite mining lease: Nil.', 67),
-        ('Additional amount in case the included mineral is not a mineral specified in Part-D of the First Schedule or the Seventh Schedule: (i) Auctioned mining lease (including coal and lignite mining lease auctioned on revenue share basis for sale of coal): Nil.', 67),
-        ('(ii) Non-auctioned mining lease, included mineral not specified in Part-D or the Seventh Schedule: Equivalent to amount of royalty on the included mineral.', 67),
-        ('(iii) Coal and lignite mining lease auctioned on per tonne basis or power tariff basis, included mineral not specified in Part-D or the Seventh Schedule: Equivalent to amount of royalty on the included mineral.', 67),
+        (f'{lease} Additional amount in case the included mineral is a mineral specified in Part-D of the First Schedule or the Seventh Schedule: Nil. '
+         f'Additional amount in case the included mineral is not a mineral specified in Part-D of the First Schedule or the Seventh Schedule: {other}', 67)
+        for lease, other in (
+            ('(i) Auctioned mining lease (including coal and lignite mining lease auctioned on revenue share basis for sale of coal).', 'Nil.'),
+            ('(ii) Non-auctioned mining lease.', 'Equivalent to amount of royalty on the included mineral.'),
+            ('(iii) Coal and lignite mining lease auctioned on per tonne basis or power tariff basis.', 'Equivalent to amount of royalty on the included mineral.'),
+        )
     ],
 }
 
@@ -199,6 +245,10 @@ def read_schedules(doc, act, words):
                 act.add(t, n, False)
             elif act.now['parts'] and not re.search(r'SCHEDULE|SPECIFIED|sections|10B', t):
                 act.add(t, n, False)
+
+    for part in act.now['parts']:  # Part C is printed in two columns
+        head, *items = re.split(r' (?=\d+\. )', part[0])
+        part[0] = ' '.join([head, *sorted(items, key=lambda t: int(t.split('.')[0]))])
 
     act.start('Second Schedule', 'Rates of royalty in respect of minerals', 53, 'SCHEDULES', 'schedule')
     rows = []
@@ -224,7 +274,14 @@ def read_schedules(doc, act, words):
         if any(not r for _, r in pairs) and item != '10':
             sys.exit(f'Royalty item {item} has no rate: {pairs}')
         line = '; '.join(f'{g}: {r}' if g else r for g, r in pairs)
+        if item in PAIRED:
+            bag = lambda t: Counter(w for w in re.findall(r'\w+', t.lower()) if w not in ('i', 'ii', 'iii'))
+            if bag(line) != bag(PAIRED[item]):
+                sys.exit(f'Royalty item {item}: {bag(line) - bag(PAIRED[item])} {bag(PAIRED[item]) - bag(line)}')
+            line = PAIRED.pop(item)
         act.now['parts'].append([f'{item}. {line}' + ('' if pairs[0][1] else ' [no rate in the table, see note 1 below]'), n])
+    if PAIRED:
+        sys.exit(f'Royalty items not found: {list(PAIRED)}')
     after = False
     for t, _ in text(60):
         after = after or t.startswith('Notes')
@@ -249,7 +306,7 @@ def read_schedules(doc, act, words):
                 if left:
                     sys.exit(f'{name}: not on page {n}: {left}')
         for n in pages:
-            boxes = [pymupdf.Rect(t.bbox) for t in doc[n - 1].find_tables().tables]
+            boxes = [pymupdf.Rect(t.bbox) for t in doc[n - 1].find_tables().tables] if not typed else []
             done = set()
             for l in lines(doc[n - 1], keep):
                 box = next((i for i, b in enumerate(boxes) if b.y0 - 2 <= l['y'] <= b.y1 - 4), None)
@@ -267,7 +324,7 @@ def read_schedules(doc, act, words):
                     continue
                 if re.search(r'THE \w+ SCHEDULE|^\(?\s*See |^RATES OF|^MINERALS$|^-+$|AND 10BA', t) and len(t) < 70:
                     continue
-                act.add(t, n, bool(re.match(r'^(\d+\.|\()', t)))
+                act.add(t, n, bool(re.match(r'^(\d+\.|\(\w{1,4}\)|Explanation)', t)))
         act.now['parts'] = [p[:2] for p in act.now['parts'] if p[0]]
 
 
@@ -296,9 +353,14 @@ def read_osh():
             if re.match(r'^CHAPTER [IVX]+$', text):
                 chapter, waiting = text, True
                 continue
+            if re.match(r'^PART [IVX]+$', text):
+                chapter, waiting = f"{chapter.split(', Part')[0]}, {text.replace('PART', 'Part')}", 'part'
+                continue
             if waiting:
                 if text.isupper():
-                    chapter = f'{chapter}: {text}' if ':' not in chapter else f'{chapter} {text}'
+                    fresh = waiting is True or waiting == 'part'
+                    chapter = f'{chapter}: {text}' if fresh else f'{chapter} {text}'
+                    waiting = 'more'
                     continue
                 waiting = False
             schedule = re.match(r'^THE (FIRST|SECOND|THIRD) SCHEDULE$', text)
@@ -307,7 +369,7 @@ def read_osh():
                 act.start(f'{schedule[1].title()} Schedule', title, number, 'SCHEDULES', 'schedule')
                 continue
             if act.now and act.now['kind'] == 'schedule':
-                if not re.match(r'^(\[See|List of|—+$|-+$|Secretary to|DR\. )', text):
+                if not re.match(r'^(\[See|List of|—+$|-+$|Secretary to|DR\. |AND PUBLISHED|PUBLISHED BY|PRINTED BY|UPLOADED BY)', text):
                     act.add(text, number, bool(re.match(r'^(\d+\.|\()', text)))
                 continue
             found = re.match(r'^(\d{1,3})\s*\.\s*(.*)', text)
@@ -323,10 +385,10 @@ def read_osh():
                     heading.append(m['text'].strip())
                     low = m['y']
                 act.start(str(before), headline(heading), number, chapter)
-                act.add(found[2], number, True)
+                act.add(found[2], number, True, 0)
                 continue
             if before:
-                act.add(text, number, gap)
+                act.add(text, number, gap, max(0, round((line['x'] - 142) / 24)))
     for s in act.sections:
         s['title'] = s['title'].rstrip('. ')
     return act.sections

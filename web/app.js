@@ -9,6 +9,7 @@ const el = (tag, props = {}, ...kids) => {
 };
 const TRIES = ['What is the punishment for illegal mining?', 'Can women work night shifts in a mine?', 'What is the royalty on iron ore?', 'How long does a mining lease last?'];
 const askLink = (q) => `#/ask/${encodeURIComponent(q)}`;
+const cited = (s) => (s.section.kind === 'schedule' ? s.section.n : `section ${s.section.n}`);
 const title = (s) => (s.section.kind === 'schedule' ? s.section.n : `Section ${s.section.n}`);
 let index, pit;
 
@@ -23,7 +24,9 @@ function marked(text, terms) {
 const deep = (p) => Math.max(0, (p.where.match(/\(/g) || []).length - 1) + (/(proviso|Explanation)/.test(p.where) ? 1 : 0);
 
 function paragraph(p, best, terms) {
-  const node = el('p', { className: `part${best ? ' best' : ''}` }, ...(best ? marked(p.text, terms) : [p.text]));
+  // The tables and lists of the schedules run on in one line; each grade or item gets its own.
+  const text = /Schedule,/.test(p.where) ? p.text.replace(/ (?=\((i{1,3}|iv|a|b)\) )|(?<=[.:\w)\]]) (?=\d{1,2}\. \[?[A-Zo])/g, '\n') : p.text;
+  const node = el('p', { className: `part${best ? ' best' : ''}` }, ...(best ? [el('span', { className: 'unseen', textContent: 'Closest match: ' }), ...marked(text, terms)] : [text]));
   node.style.setProperty('--deep', Math.min(3, p.text.startsWith('(') ? deep(p) : Math.max(0, deep(p) - 1)));
   return node;
 }
@@ -76,7 +79,7 @@ function card(result, terms, first) {
   const where = result.best.length ? lead.where : title(s);
   const { box, cut, render } = texts(result, terms);
   const more = cut && el('button', { type: 'button', textContent: 'Show the full passage' });
-  if (more) more.addEventListener('click', () => { render(true); more.remove(); });
+  if (more) more.addEventListener('click', () => { render(true); more.remove(); box.tabIndex = -1; box.focus({ preventScroll: true }); });
   return el('article', { className: `found ${s.law.id}${first ? ' first' : ''}` },
     el('header', {}, el('h2', { textContent: s.section.title }), el('p', { textContent: `${s.law.short}, ${where}` })),
     el('div', {}, box, el('div', { className: 'acts' }, more,
@@ -105,7 +108,7 @@ function answer(question) {
     return;
   }
   const n = found.results.length;
-  $('status').textContent = found.kind === 'guess' ? 'I am not sure the two laws answer this. These sections come closest.' : found.kind === 'section' ? 'Here is the section you named.' : n === 1 ? 'One section speaks to this.' : `${n} sections speak to this, closest first.`;
+  $('status').textContent = found.kind === 'guess' ? 'I am not sure the two laws answer this. These sections come closest.' : found.kind === 'section' ? (n === 1 ? 'Here is the section you named.' : 'Both laws have a section with this number.') : n === 1 ? 'One passage found.' : `${n} passages found, closest first.`;
   const [top, ...rest] = found.results.map((r, i) => card(r, found.terms, i === 0));
   $('view').replaceChildren(top, ...info, ...rest);
 }
@@ -116,10 +119,10 @@ function read(id) {
   const at = index.sections.indexOf(s), near = [index.sections[at - 1], index.sections[at + 1]].map((x) => (x?.law === s.law ? x : null));
   document.title = `${title(s)}, ${s.law.short} | Khanan`;
   $('view').replaceChildren(el('article', { className: `page ${s.law.id}` },
-    el('p', { className: 'where', textContent: `${s.law.name}, ${title(s).toLowerCase().replace('schedule', 'Schedule')}` }),
-    el('h2', { tabIndex: -1, textContent: s.section.title }),
+    el('p', { className: 'where', textContent: `${s.law.name}, ${cited(s)}` }),
+    el('h1', { tabIndex: -1, textContent: s.section.title }),
     ...s.parts.map((p) => paragraph(p, false, [])),
-    el('div', { className: 'acts' }, pdfLink(s.law, s.section.page), copyButton(`${s.law.name}, ${title(s).toLowerCase().replace('schedule', 'Schedule')}`),
+    el('div', { className: 'acts' }, pdfLink(s.law, s.section.page), copyButton(`${s.law.name}, ${cited(s)}`),
       near[0] && el('a', { href: `#/read/${near[0].id}`, textContent: `Previous: ${title(near[0])}` }),
       near[1] && el('a', { href: `#/read/${near[1].id}`, textContent: `Next: ${title(near[1])}` }))));
 }
@@ -127,12 +130,12 @@ function read(id) {
 function contents() {
   document.title = 'The laws | Khanan';
   const laws = [...new Set(index.sections.map((s) => s.law))];
-  $('view').replaceChildren(el('div', { className: 'page two' }, ...laws.map((law) => {
+  $('view').replaceChildren(el('div', { className: 'page whole' }, el('h1', { textContent: 'The two laws' }), el('div', { className: 'two' }, ...laws.map((law) => {
     const chapters = Map.groupBy ? Map.groupBy(law.sections, (x) => x.chapter) : law.sections.reduce((m, x) => m.set(x.chapter, [...(m.get(x.chapter) || []), x]), new Map());
     return el('section', { className: law.id }, el('h2', { textContent: law.short }), el('p', { textContent: `${law.name}. ${law.edition}.` }),
       ...[...chapters].map(([name, list]) => el('details', {}, el('summary', { textContent: nice(name) }),
         el('ul', {}, ...list.map((x) => el('li', {}, el('a', { href: `#/read/${index.sections.find((s) => s.section === x).id}` }, el('b', { textContent: x.n.replace(' Schedule', '') }), el('span', { textContent: x.title }))))))));
-  })));
+  }))));
 }
 const nice = (name) => {
   const [chapter, rest] = name.includes(': ') ? name.split(': ') : ['', name];
@@ -143,15 +146,15 @@ const nice = (name) => {
 function about() {
   document.title = 'About | Khanan';
   const p = (text) => el('p', { textContent: text });
-  $('view').replaceChildren(el('div', { className: 'page' }, el('h2', { textContent: 'How Khanan answers' }),
-    p('Khanan looks through 218 sections and schedules and shows the paragraphs that fit your question. It never rewrites the law: no AI model writes the answers, so it cannot make one up. It can still pick the wrong section, so read the passage and the ones around it.'),
+  $('view').replaceChildren(el('div', { className: 'page' }, el('h1', { textContent: 'How Khanan answers' }),
+    p('Khanan looks through 218 sections and schedules and shows the paragraphs that fit your question. No AI model writes the answers, so it cannot make one up. It can still pick the wrong section, so read the passage and the ones around it.'),
     p('The search runs in your browser. Your question is not sent to a server.'),
-    el('h3', { textContent: 'What it holds' }),
+    el('h2', { textContent: 'What it holds' }),
     el('ul', {}, ...[...new Set(index.sections.map((s) => s.law))].map((law) => el('li', {}, `${law.name}. ${law.edition}. ${law.about} `, el('a', { href: law.pdf, target: '_blank', rel: 'noopener noreferrer', textContent: 'Official PDF' })))),
-    el('h3', { textContent: 'What it leaves out' }),
-    p('Rules, regulations and notifications made under these laws, state rules for sand and other minor minerals, and every other law. Where a section says “as may be prescribed”, the detail is in those rules.'),
+    el('h2', { textContent: 'What it leaves out' }),
+    p('Rules, regulations and notifications made under these laws, state rules for sand and other minor minerals, and every other law. The opening titles of the two Acts and the footnotes of the official copies are left out too. Where a section says “as may be prescribed”, the detail is in those rules.'),
     p('The Mines Act, 1952 was repealed when the OSH Code came into force on 21 November 2025, so Khanan searches the Code instead.'),
-    el('h3', { textContent: 'Where it comes from' }),
+    el('h2', { textContent: 'Where it comes from' }),
     p('The idea began as a team’s mining-law chatbot, which won the internal round of Smart India Hackathon in 2024. This version was built new in January 2027 by Arpan Mukherjee with help from AI. It is not the code shown in 2024.')));
 }
 function lost() {
@@ -160,12 +163,14 @@ function lost() {
 }
 
 function route(event) {
+  if (location.hash && !location.hash.startsWith('#/')) return;
   const [, page = '', ...rest] = location.hash.split('/');
   let arg = rest.join('/');
   try { arg = decodeURIComponent(arg); } catch { /* a broken link is read as it stands */ }
   arg = arg.trim();
   document.body.className = page === 'ask' && arg ? 'asked' : ['read', 'laws', 'about'].includes(page) ? 'reading' : '';
   $('status').textContent = '';
+  for (const a of document.querySelectorAll('nav a')) { if (a.hash === `#/${page}`) a.ariaCurrent = 'page'; else a.ariaCurrent = null; }
   if (page === 'ask' && arg) answer(arg);
   else if (page === 'read') read(arg);
   else if (page === 'laws') contents();
@@ -173,13 +178,14 @@ function route(event) {
   else {
     document.title = 'Khanan: ask India’s mining laws';
     $('view').replaceChildren();
-    $('q').value = '';
+    if (event) $('q').value = '';
     pit.light([]);
     if (page && page !== 'ask') lost();
   }
   if (event) {
     scrollTo(0, 0);
-    const h = $('view').querySelector('h2');
+    const h = $('view').querySelector('h1');
+    if (page === 'ask' && document.activeElement?.id !== 'q' && !$('form').contains(document.activeElement)) { $('status').tabIndex = -1; $('status').focus({ preventScroll: true }); }
     if (h && page !== 'ask') { h.tabIndex = -1; h.focus({ preventScroll: true }); }
   }
 }
@@ -188,11 +194,14 @@ $('form').addEventListener('submit', (e) => {
   e.preventDefault();
   const q = $('q').value.trim();
   if (!q) { $('status').textContent = 'Type a question first.'; $('q').focus(); return; }
+  if (!index) { history.replaceState(null, '', askLink(q)); $('status').textContent = 'Loading the two laws. Your answer comes next.'; return; }
   if (location.hash === askLink(q)) route(); else location.hash = askLink(q);
 });
 $('tries').append(...TRIES.map((t) => el('li', {}, el('a', { href: askLink(t), textContent: t }))));
+document.querySelector('.skip').addEventListener('click', (e) => { e.preventDefault(); if ($('ask').offsetParent === null) location.hash = '#/'; setTimeout(() => $('q').focus(), 60); });
 const resting = $('pitnote').textContent;
 
+if (location.hash.startsWith('#/')) $('status').textContent = 'Loading the two laws.';
 try {
   const reply = await fetch('laws.json');
   if (!reply.ok) throw new Error(reply.status);

@@ -44,6 +44,12 @@ const SAME = {
 // An index made by hand: common subjects and the place that settles them, down to
 // the paragraph where that is known. It lifts that place, the rest of the ranking still counts.
 const TOPICS = [
+  [/(fine|penalt|punish|jail|prison).*(mining|dig|extract|quarry).{0,20}(without|illegal)|(without|illegal).*(mining|dig|extract|quarry).*(fine|penalt|punish|jail|prison)/, 'mmdr-21(1)'],
+  [/^\W*what (is|counts as|does|do you mean by) (a |an |the )?(word )?["“]?mines?["”]?( mean)?\W*$/, 'osh-2(1)(zl)'],
+  [/hours?.*(week|weekly)|(week|weekly).*hours?/, 'osh-25(1)(b) osh-26'],
+  [/(hours?|long).*(underground|below ?ground)|(underground|below ?ground).*(hours?|long)/, 'osh-25(1),_proviso_(i)'],
+  [/(time limit|how (soon|long|quick)|when|within|deadline).*(report|notice|notif|inform|tell).*(death|died|fatal|accident)/, 'osh-10(1)'],
+  [/\b1[4-7][- ]?(years?|yrs?)?[- ]?old|(minimum|lowest) age|(sixteen|seventeen|fifteen|fourteen)[- ]years?/, 'osh-70(1) osh-70(2)'],
   [/(illegal|unlawful|without (a |any )?(licen[cs]e|lease|permission|permit)).*(min(e|es|ing|erals?)|sand|transport|quarry)|(sand|mineral|mining) (mafia|theft)|steal.*(sand|mineral|coal|ore)/, 'mmdr-21(1)'],
   [/(vehicle|truck|tractor|machine|tool|equipment).*(seiz|confiscat|impound|taken away)|(seiz|confiscat|impound).*(vehicle|truck|tractor|machine|tool|equipment)/, 'mmdr-21(4)'],
   [/hours.*(day|daily|work|shift)|(how long|how many hours).*(work|shift)|working hours|hours.*miner/, 'osh-25(1)(a)'],
@@ -69,17 +75,19 @@ const TOPICS = [
   [/(repeal|replac|old law|which laws)/, 'osh-143'],
   [/(open|start|begin|clos|commenc|cessation|abandon).*(mine|operation).*(notice|notif|inform|tell)|notice.*(open|start|clos|commenc|cessation)/, 'osh-5'],
   [/contract(or|ors| labour| worker).*(licen|regist)/, 'osh-47'],
-  [/(how long|period|duration|years?|term|valid).*(mining )?lease(?!.*(coal|lignite|lapse|start|use))|lease.*(how long|period|duration|last|valid|years)/, 'mmdr-8a'],
-  [/(coal|lignite).*lease.*(long|period|duration|years|renew)|(long|period|duration|years).*lease.*(coal|lignite)/, 'mmdr-8'],
+  [/^(?!.*(coal|lignite|lapse|start|idle|unused|dead rent|explor|prospect|renew)).*((how long|how many years|duration|term|period) .{0,25}lease|lease.{0,15}(last|duration|period|valid))/, 'mmdr-8a(2)'],
+  [/^(?=.*(coal|lignite))(?=.*lease)(?=.*(how long|period|duration|years|last|term|valid))/, 'mmdr-8(2)'],
+  [/^(?=.*(coal|lignite))(?=.*lease).*renew/, 'mmdr-8(3)'],
   [/lapse|(lease|mining|production).*(not|never|n.t|without) (start|begin|commenc|us)|unused lease|(stop|discontinu).*(mining|production).*years?/, 'mmdr-4a'],
-  [/(max|largest|biggest|how (much|big|large)|size|limit).*(area|lease|land|hectare|km)|area limit/, 'mmdr-6'],
+  [/^(?=.*(lease|mine|mining|hold|company)).*(max|largest|biggest|how (much|big|large)|size|limit).*(area|land|hectare|km)|area limit|(max|largest|biggest).*lease/, 'mmdr-6(1)(b)'],
   [/(who|foreign|eligib|indian national|citizen|qualif).*(get|hold|apply|own|have|eligib|grant).*(lease|concession|licen)|foreign(er|ers)?.*(lease|mine|licen)/, 'mmdr-5'],
   [/district mineral|\bdmf\b|(people|village|communit|tribal|local).*affected/, 'mmdr-9b'],
   [/exploration (and development )?trust|\bnme(d)?t\b/, 'mmdr-9c'],
   [/dead rent/, 'mmdr-9a'],
-  [/transfer.*(lease|licen|concession)|(lease|licen|concession).*(transfer|sold|sell)/, 'mmdr-12a'],
+  [/\b(transfer|sell|sale of)( of)?( (my|his|her|our|their|a|the|an|this))?( mining| composite| exploration)? (lease|licen[cs]e|concession)|(lease|licen[cs]e|concession)( be)? (transfer|sold)/, 'mmdr-12a(2)'],
+  [/\b(how|where|procedure|process)\b.{0,15}\b(apply|application)\b.*(lease|concession)/, 'mmdr-10(1)'],
   [/minor mineral.*(rule|who|state|lease|royalt)|(rule|state|lease|royalt).*minor mineral|(rule|who|state).*sand/, 'mmdr-15'],
-  [/(revision|appeal|challenge|review).*(state|order|lease|concession)/, 'mmdr-30'],
+  [/(revision|appeal|challenge|review).*(state|lease|concession)|(lease|concession).*(revision|appeal|challenge|review)/, 'mmdr-30(a)'],
   [/exploration licen[cs]e/, 'mmdr-10ba'],
   [/composite licen[cs]e/, 'mmdr-11'],
   [/special court/, 'mmdr-30b'],
@@ -103,45 +111,120 @@ export function stem(word) {
 const split = (text) => text.toLowerCase().replace(/[’']s\b/g, '').replace(/(\d),(\d)/g, '$1$2').match(/[a-z]+|\d+[a-z]{0,2}/g) || [];
 export const words = (text) => split(text).map(stem);
 
-const ROMAN = /^(ix|iv|v?i{0,3}|x+(ix|iv|v?i{0,3}))$/;
+const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii', 'xiii', 'xiv', 'xv', 'xvi', 'xvii', 'xviii', 'xix', 'xx'];
+const plainMark = (mark) => mark.replace('-', '').toLowerCase();
+
+// Does `mark` come after the open mark in the same list? Inserted clauses go (h), (ha), (hb), (i) and (z), (za), (zz), (zza).
+function follows(open, mark) {
+  if (open.aside || open.kind === 'number') return false;
+  if (/^[A-Z]/.test(mark) !== (open.kind === 'capital')) return false;
+  const a = plainMark(open.mark), b = plainMark(mark);
+  if (open.kind === 'roman') return ROMAN.indexOf(b) > ROMAN.indexOf(a) && ROMAN.indexOf(b) <= ROMAN.indexOf(a) + 2;
+  return b > a && b.charCodeAt(0) - a.charCodeAt(0) <= 1 && !(ROMAN.includes(b) && b.length > 1);
+}
+
+function marksOf(text) {
+  const marks = [];
+  let rest = text;
+  for (let m; (m = rest.match(/^\(((?:\d{1,3}|[a-z]{1,4}|[A-Z]{1,2})(?:-?[A-Z]{1,2}|-[a-z]{1,2})?)\)\s*/) || rest.match(/^([ivx]+)\. /)); rest = rest.slice(m[0].length)) marks.push(m[1]);
+  return marks;
+}
+
+function label(section, stack) {
+  let text = '', aside = false;
+  for (const s of stack) {
+    if (s.aside) { text += `, ${s.aside}`; aside = true; } else { text += `${aside ? ' ' : ''}(${s.mark})`; aside = false; }
+  }
+  return `section ${section.n}${text}`;
+}
 
 // Gives every paragraph its exact place, such as "25(1)(a)", and groups them by sub-section.
+// The labour code's paragraphs carry their indent (depth), which shows what a proviso or a closing line belongs to.
+// The mining Act's indents are not reliable, so there a proviso goes with a clause only when the list goes on after it.
 export function places(section) {
-  const out = [];
-  let stack = [], aside = '', block = -1;
-  const isList = section.title === 'Definitions';
-  for (const [i, [text, page]] of section.parts.entries()) {
-    const item = section.kind === 'schedule' && text.match(/^(PART [A-Z]|\d+(?:-?[A-Z])?)\b\.?/);
-    const marks = [];
-    let rest = text;
-    for (let m; (m = rest.match(/^\((\w{1,5})\)\s*/)); rest = rest.slice(m[0].length)) marks.push(m[1]);
+  if (section.kind === 'schedule') return schedulePlaces(section);
+  const out = [], parts = section.parts;
+  const definitions = section.title === 'Definitions';
+  let stack = [], block = -1;
+  const upTo = (test) => stack.slice(0, stack.findLastIndex(test) + 1);
+  for (const [i, [text, page, depth]] of parts.entries()) {
+    const marks = marksOf(text);
     let fresh = i === 0;
-    if (section.kind === 'schedule') {
-      const numbered = section.parts.some(([t]) => /^(PART [A-Z]|\d+\.)/.test(t));
-      if (item || !numbered) { stack = item ? [item[1]] : []; fresh = true; }
-      if (/^(Note|Explanation)/.test(text)) { stack = []; aside = text.startsWith('Note') ? 'notes' : 'Explanation'; fresh = true; }
-    } else {
-      if (/^Provided/.test(text)) aside = 'proviso';
-      else if (/^Explanation/.test(text)) aside = 'Explanation';
-      for (const mark of marks) {
-        if (/^\d/.test(mark)) { stack = [{ kind: 'number', mark }]; aside = ''; fresh = true; continue; }
-        if (aside) continue;
-        const last = [...stack].reverse().find((s) => s.kind === 'letter')?.mark;
-        const roman = [...stack].reverse().find((s) => s.kind === 'roman')?.mark;
-        const isRoman = ROMAN.test(mark) && (mark.length > 1 ? !(mark === 'ii' && last === 'hh') : mark === 'i' ? last !== 'h' : roman === (mark === 'v' ? 'iv' : 'ix'));
-        const kind = isRoman ? 'roman' : /^[A-Z]/.test(mark) ? 'capital' : 'letter';
-        const at = stack.findIndex((s) => s.kind === kind);
-        stack = [...(at < 0 ? stack : stack.slice(0, at)), { kind, mark }];
-        if (isList && kind === 'letter') fresh = true;
+    // In the list of definitions everything up to the next name belongs to the name above it, whatever its indent.
+    const term = definitions && depth !== undefined && stack.length > 1 ? stack.slice(0, 2) : null;
+    if (term && depth === 1 && marks.length && !/^\d/.test(marks[0])) {
+      stack = [stack[0], { kind: 'letter', mark: marks[0], depth }];
+      block++;
+      out.push({ i, text, page, block, where: label(section, stack) });
+      continue;
+    }
+    const aside = /^Provided/.test(text) ? 'proviso' : /^Explanation/.test(text) ? 'Explanation' : '';
+    if (aside) {
+      const clause = (s) => !s.aside && s.kind !== 'number';
+      if (/^Explanation \d/.test(text) && stack.some((s) => s.aside)) stack = stack.slice(0, stack.findIndex((s) => s.aside));
+      else if (/purposes? of this section/.test(text)) stack = [];
+      else if (/purposes? of this sub-section/.test(text)) stack = stack.filter((s) => s.kind === 'number');
+      else if (depth !== undefined) stack = stack.filter((s) => s.depth <= depth && !(s.aside && s.depth >= depth));
+      else {
+        const next = [];
+        for (const [t] of parts.slice(i + 1)) {
+          const m = marksOf(t);
+          if (/^\d/.test(m[0] || '')) break;
+          next.push(...m);
+        }
+        const held = stack.findIndex((s) => s.aside);
+        const open = held < 0 ? stack : stack.slice(0, held);
+        const last = open.findLastIndex((s) => clause(s) && (next.some((m) => follows(s, m)) || /purposes? of this clause/.test(text)));
+        stack = last < 0 ? open.filter((s) => s.kind === 'number') : open.slice(0, last + 1);
       }
+      stack = [...stack, { aside, depth }];
+    } else if (!marks.length && i) {
+      const held = stack.findLastIndex((s) => s.aside);
+      stack = depth !== undefined ? stack.filter((s) => s.depth <= depth) : held >= 0 ? stack.slice(0, held + 1) : upTo((s) => s.kind === 'number');
+    }
+    if (marks.length && depth !== undefined) {  // a clause no deeper than a proviso or explanation has left it
+      const over = stack.findIndex((s) => s.aside && s.depth >= depth);
+      if (over >= 0) stack = stack.slice(0, over);
+    }
+    if (term && !/^\d/.test(marks[0] || '')) stack = [...term, ...stack.filter((s) => !term.includes(s) && s.kind !== 'number')];
+    for (const [k, mark] of marks.entries()) {
+      const own = depth === undefined ? undefined : depth + k;
+      if (/^\d/.test(mark)) { stack = [{ kind: 'number', mark, depth: own }]; fresh = true; continue; }
+      const before = i && !k ? parts[i - 1][0] : text.slice(0, text.indexOf(`(${mark})`));
+      const begins = mark === 'i' && /([—–:-]|namely)\s*$/.test(before);  // a list starts after a dash or a colon
+      const at = begins ? -1 : stack.findLastIndex((s) => follows(s, mark));
+      const roman = ROMAN.includes(mark);
+      if (at >= 0) stack = [...stack.slice(0, at), { ...stack[at], mark, depth: own }];
+      else {
+        const kind = roman ? 'roman' : /^[A-Z]/.test(mark) ? 'capital' : 'letter';
+        // A list that starts anywhere but at its beginning carries on the one before it, as "(a), (b), iii." does.
+        const last = stack.at(-1);
+        if (!['a', 'i', 'A'].includes(mark) && last && !last.aside && last.kind !== 'number') stack = stack.slice(0, -1);
+        stack = [...stack, { kind, mark, depth: own }];
+      }
+      if (definitions && stack.length === 1) fresh = true;
     }
     if (fresh) block++;
-    const where = section.kind === 'schedule'
-      ? `${section.n}${stack[0] ? `, ${/^PART/.test(stack[0]) ? stack[0].replace('PART', 'Part') : `item ${stack[0]}`}` : aside ? `, ${aside}` : ''}`
-      : `section ${section.n}${stack.map((s) => `(${s.mark})`).join('')}${aside ? `, ${aside}` : ''}`;
-    out.push({ i, text, page, block, where });
+    out.push({ i, text, page, block, where: label(section, stack) });
   }
   return out;
+}
+
+function schedulePlaces(section) {
+  const numbered = section.parts.some(([t]) => /^(PART [A-Z]|\d+(-?[A-Z])?)\./.test(t));
+  let table = '', item = '', aside = '', inner = '', block = -1;
+  return section.parts.map(([text, page], i) => {
+    const number = text.match(/^(\d+(?:-?[A-Z])?)\. /)?.[1], part = text.match(/^PART ([A-Z])\./)?.[1], clause = text.match(/^\((\w{1,4})\) /)?.[1];
+    let fresh = i === 0 || !numbered;
+    if (/^(Notes?|Explanation)\b/.test(text)) { aside = text.startsWith('Note') ? 'note' : 'Explanation'; table = item = inner = ''; fresh = true; }
+    else if (part) { item = `Part ${part}`; fresh = true; }
+    else if (/^\(i+\) For .*:$/.test(text)) { table = `table (${clause})`; item = inner = ''; fresh = true; }
+    else if (number) { item = aside ? number : `item ${number}`; inner = ''; fresh = true; }
+    else if (clause) inner = /^[a-h]$/.test(clause) && /^\([ivx]+\)/.test(inner) ? `${inner.match(/^\([ivx]+\)/)[0]}(${clause})` : `(${clause})`;
+    if (fresh) block++;
+    const where = [section.n, table, aside ? [aside, item + (item ? inner : '')].filter(Boolean).join(' ') + (item ? '' : inner && ` ${inner}`) : item ? item + inner : inner].filter(Boolean).join(', ');
+    return { i, text, page, block, where };
+  });
 }
 
 // True when one letter was added, lost, changed or swapped with its neighbour.
@@ -203,11 +286,12 @@ export function ideas(question, mend = (w) => w) {
   return list;
 }
 
-const NUMBERED = /\b(?:section|sec|s)\.?\s*(\d{1,3}\s*-?\s*[a-z]{0,2})\b(?:\s*\((\d+[a-z]?)\))?/i;
+// The letter of "section 23A" must touch the number, or be a capital alone, so that "section 25 of" is section 25.
+const NUMBERED = /(?<![’'\w])(?:[Ss](?:ection|ec|ECTION|EC)s?\.?|[Ss]\.)\s*(\d{1,3}(?:-?[A-Za-z]{1,2}(?![A-Za-z])| [A-D]\b(?! [a-z]))?)(?![\d])\s*(?:\((\d{1,2}[A-Za-z]?)\))?/;
 const ORDINAL = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+schedule\b/i;
 const LEAST = 0.36;
 // Subjects that other laws settle. Their words also occur here, so without this list they would bring up a wrong section.
-const OUTSIDE = /\b(income tax|gst|tds|customs duty|provident fund|epf|esi(c)?|gratuity|bonus|minimum wages?|maternity|divorce|marriage|passport|visa|aadhaar card|pan card|driving licen[cs]e|traffic|bail|trademark|patent|copyright|cricket|bitcoin|crypto|stock market|share price|employee'?s'? compensation|workmen'?s compensation|industrial disputes?|trade unions?|land acquisition|forest clearance|forest (conservation )?act|environmental? (clearance|impact)|msha|osha|u\.?s\.?a?\b(?<!\bus)|united states|america|australia|canada|china|south africa|nepal|pakistan|bangladesh|virginia|uk|england)\b/i;
+const OUTSIDE = /\b(income tax|gst|tds|customs duty|provident fund|epf|esic?|gratuity|bonus|minimum wages?|maternity|divorce|marriage|passport|visa|aadhaar card|pan card|driving licen[cs]e|traffic (fine|challan|police|rules?|signal)|bail|trademark|patent|copyright|cricket|bitcoin|crypto|stock market|share price|employees?'? compensation|workmen'?s compensation|industrial disputes?|land acquisition|forest clearance|forest (conservation )?act|environmental? (clearance|impact)|msha|osha|(in|under) (the )?(usa?|u\.s\.a?\.?|united states|america|australia|canada|china|south africa|nepal|pakistan|bangladesh|uk|england)(?=\W*$| (law|mines?)))\b/i;
 const COMMON = new Set(['mine', 'min', 'miner', 'mineral', 'government', 'central', 'stat', 'work', 'employ', 'work', 'establish'].map(stem));
 
 export function search(index, question, limit = 5) {
@@ -218,7 +302,10 @@ export function search(index, question, limit = 5) {
   if (number || schedule) {
     const found = index.sections.filter((s) => (!which || s.law.id === which)
       && (number ? s.section.n === number : s.section.n.toLowerCase().startsWith(schedule)));
-    if (found.length) return { kind: 'section', terms: [], results: found.map((s) => ({ s, parts: s.parts, best: [], score: 1 })) };
+    if (found.length) return { kind: 'section', terms: [], results: found.map((s) => {
+      const sub = number && asked.match(NUMBERED)[2];
+      return { s, parts: s.parts, best: sub ? s.parts.filter((p) => p.where === `section ${s.section.n}(${sub})`).slice(0, 1).map((p) => p.i) : [], score: 1 };
+    }) };
     if (number) return { kind: 'none', terms: [], results: [], reason: 'number', number };
   }
 
@@ -235,8 +322,10 @@ export function search(index, question, limit = 5) {
   }
   const total = groups.reduce((a, g) => a + g.weight, 0);
   const has = (list) => groups.some((g) => list.includes(g.own));
-  const subjects = TOPICS.filter(([test]) => test.test(asked.toLowerCase())).flatMap(([, ids]) => ids.split(' ')).map((t) => ({ id: t.replace(/\(.*/, ''), at: t.match(/\(.*/)?.[0] || '' }));
-  const pinned = (b) => subjects.some((t) => t.id === b.s.id && (!t.at || b.parts.some((p) => p.where.endsWith(t.at))));
+  const subjects = TOPICS.filter(([test]) => test.test(asked.toLowerCase())).flatMap(([, ids]) => ids.split(' ')).map((t) => ({ id: t.replace(/\(.*/, ''), at: (t.match(/\(.*/)?.[0] || '').replaceAll('_', ' ') }));
+  const place = (t) => `section ${t.id.replace(/^\w+-/, '').toUpperCase()}${t.at}`;
+  const pinned = (b) => subjects.some((t) => t.id === b.s.id && (!t.at || b.parts.some((p) => p.where === place(t))));
+  const exactly = (id, parts) => subjects.some((t) => t.at && t.id === id && parts.some((p) => p.where === place(t)));
   const defines = /^\W*(what|who)('s| is| are| does)\b|\b(mean|means|meaning|define|definition)\b/i.test(asked);
   const scored = [];
   for (const b of index.blocks) {
@@ -259,10 +348,11 @@ export function search(index, question, limit = 5) {
       if (Math.max(hit, said) && !COMMON.has(g.own)) hits++;
       if ([...g.any.keys()].some((w) => b.title.has(w))) titled += g.weight;
     }
-    if (!score) continue;
-    const share = covered / total;
+    const exact = exactly(b.s.id, b.parts);
+    if (!score && !exact) continue;
+    const share = exact ? Math.max(0.6, covered / total) : covered / total;
     score *= (0.35 + share) * (1 + 0.5 * titled / total);
-    if (pinned(b)) score = score * 1.6 + total * 0.5;
+    if (pinned(b)) score = score * 1.6 + total * (exact ? 2 : 0.5) + (exact ? 20 : 0);
     const { n, title, chapter } = b.s.section;
     // Lists of what rules may cover name every subject but settle none of them.
     if (/^Power .*(make (rules|regulations)|amend)|^Bye-laws/.test(title)) score *= 0.45;
@@ -298,7 +388,7 @@ export function search(index, question, limit = 5) {
     r.parts = r.blocks.flatMap((b) => b.parts).sort((a, b) => a.i - b.i);
     const rank = r.parts.map((p) => {
       const set = new Set(words(p.text));
-      const pin = subjects.some((t) => t.at && t.id === r.s.id && p.where.endsWith(t.at));
+      const pin = subjects.some((t) => t.at && t.id === r.s.id && p.where === place(t));
       return { p, v: (pin ? 2 * total : 0) + groups.reduce((a, g) => a + g.weight * Math.max(0, ...[...g.any].map(([w, k]) => (set.has(w) ? k : 0))), 0) };
     }).sort((a, b) => b.v - a.v);
     r.best = rank.filter((x) => x.v && x.v >= rank[0].v * 0.75).slice(0, 3).map((x) => x.p.i);
@@ -314,7 +404,9 @@ export function notes(question, results) {
   if (/mines act|\b1952\b/.test(q)) out.push({ text: 'The Mines Act, 1952 was repealed on 21 November 2025, when the OSH Code 2020 came into force. This tool searches the Code.', url: DGMS });
   if (/(coal mines regulation|metalliferous|\bcmr\b|\bmmr\b|regulations? (1961|2017)|mines rules|\b1955\b)/.test(q)) out.push({ text: 'The Coal Mines Regulations 2017, the Metalliferous Mines Regulations 1961 and the Mines Rules are separate from the two laws here, so their details are not in this tool.', url: DGMS });
   if (/\bdgms\b/.test(q)) out.push({ text: 'In the OSH Code the head of DGMS appears as the “Chief Inspector-cum-Facilitator” for mines.', url: DGMS });
-  const shown = results[0]?.parts.filter((p) => !results[0].best.length || results[0].best.includes(p.i)).map((p) => p.text).join(' ') || '';
-  if (/\b(prescribed|notified) by|as may be (prescribed|notified)|may prescribe/.test(shown)) out.push({ text: 'Part of this is left to government rules or notifications (“as may be prescribed”). Those are not in this tool.' });
+  const shown = results[0]?.parts.map((p) => p.text).join(' ') || '';  // the whole sub-section: a limit may sit in its proviso
+  if (/\b(prescribed|notified) by|as may be (prescribed|notified)|may prescribe/.test(shown)) out.push({ text: 'Part of this is left to government rules or notifications (“as may be prescribed” or “notified”). Those are not in this tool.' });
+  if (/hours?/.test(q) && /week/.test(q) && results[0]?.s.id === 'osh-25') out.push({ text: 'The Code sets eight hours a day. It names no weekly number for mines; it leaves the other limits to notifications.' });
+  if (results[0]?.s.law.id === 'osh' && results[0].s.id !== 'osh-68' && /sand|gravel|clay|kankar|laterite|boulder|building stone|slate|quarr|small mine/.test(q)) out.push({ text: 'Section 68 takes some small open-cast mines for sand, gravel, clay, building stone and similar minerals out of most of the Code.' });
   return out;
 }
