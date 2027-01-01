@@ -1,6 +1,8 @@
 // Finds the paragraphs of the two laws that answer a question. No AI model and no server: it ranks
 // the official text (BM25), and says "not found" when the question's words are not really covered.
 
+import { PLAIN } from './plain.js';
+
 const STOP = new Set(`a an the is are was were be been being am do does did doing done have has had having i me my we our you your he she it its they them their
 this that these those what which who whom whose when where why how if then than so to of in on at by for from with without about into over under as and or not no nor
 can could shall should will would may might must need needs there here any some all each every other such only own same too very just also get gets got let per
@@ -142,6 +144,15 @@ export function places(section) {
   return out;
 }
 
+// True when one letter was added, lost, changed or swapped with its neighbour.
+function near(a, b) {
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y || x === y.slice(1) || x.slice(1) === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+
 export function build({ laws }) {
   const blocks = [], sections = [];
   for (const law of laws) {
@@ -150,6 +161,7 @@ export function build({ laws }) {
       const s = { law, section, parts, id: `${law.id}-${section.n.replace(/\W+/g, '-').toLowerCase()}` };
       sections.push(s);
       const title = words(section.title), chapter = words(section.chapter);
+      const plain = new Set(words(PLAIN[s.id] || ''));
       for (let b = 0; b <= parts.at(-1).block; b++) {
         const own = parts.filter((p) => p.block === b);
         const tf = new Map();
@@ -158,29 +170,32 @@ export function build({ laws }) {
         const length = [...tf.values()].reduce((a, c) => a + c, 0);
         add(title, 2.5);
         add(chapter, 0.3);
-        blocks.push({ s, parts: own, tf, length, title: new Set(title) });
+        blocks.push({ s, parts: own, tf, length, plain, title: new Set(title) });
       }
     }
   }
   const df = new Map();
-  for (const b of blocks) for (const w of b.tf.keys()) df.set(w, (df.get(w) || 0) + 1);
+  for (const b of blocks) for (const w of new Set([...b.tf.keys(), ...b.plain])) df.set(w, (df.get(w) || 0) + 1);
   const average = blocks.reduce((a, b) => a + b.length, 0) / blocks.length;
   const rarity = (forms) => {
-    const n = blocks.reduce((a, b) => a + (forms.some((w) => b.tf.has(w)) ? 1 : 0), 0);
+    const n = blocks.reduce((a, b) => a + (forms.some((w) => b.tf.has(w) || b.plain.has(w)) ? 1 : 0), 0);
     return Math.log(1 + (blocks.length - n + 0.5) / (n + 0.5));
   };
-  return { blocks, sections, df, rarity, average };
+  // A word is known when a law or a plain description holds it; a slip of one letter is matched to a known word.
+  const known = [...df.keys()].filter((w) => w.length > 4);
+  const mend = (w) => (df.has(w) || w.length < 5 ? w : known.find((k) => k[0] === w[0] && near(k, w)) || w);
+  return { blocks, sections, df, rarity, average, mend };
 }
 
 const lookup = (word) => (Object.hasOwn(SAME, word) ? SAME[word] : '');
 
 // A question becomes a list of ideas; each idea is matched by its own word or by the law's words for it.
-export function ideas(question) {
+export function ideas(question, mend = (w) => w) {
   const list = [];
   const text = question.toLowerCase().replace(/below[- ]ground/g, 'belowground').replace(/days? off/g, 'dayoff').replace(/first[- ]aid/g, 'aid').replace(/in[- ]charge/g, 'incharge');
   for (const word of split(text)) {
     if (STOP.has(word) || (word.length < 2 && !/\d/.test(word))) continue;
-    const own = stem(word);
+    const own = mend(stem(word));
     if (list.some((g) => g.own === own)) continue;
     const other = (lookup(word) || lookup( word.replace(/s$/, '')) || '').split(' ').filter(Boolean).map(stem);
     list.push({ word, own, any: new Map([...other.map((w) => [w, 0.8]), [own, 1]]) });
@@ -190,6 +205,9 @@ export function ideas(question) {
 
 const NUMBERED = /\b(?:section|sec|s)\.?\s*(\d{1,3}\s*-?\s*[a-z]{0,2})\b(?:\s*\((\d+[a-z]?)\))?/i;
 const ORDINAL = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+schedule\b/i;
+const LEAST = 0.36;
+// Subjects that other laws settle. Their words also occur here, so without this list they would bring up a wrong section.
+const OUTSIDE = /\b(income tax|gst|tds|customs duty|provident fund|epf|esi(c)?|gratuity|bonus|minimum wages?|maternity|divorce|marriage|passport|visa|aadhaar card|pan card|driving licen[cs]e|traffic|bail|trademark|patent|copyright|cricket|bitcoin|crypto|stock market|share price|employee'?s'? compensation|workmen'?s compensation|industrial disputes?|trade unions?|land acquisition|forest clearance|forest (conservation )?act|environmental? (clearance|impact)|msha|osha|u\.?s\.?a?\b(?<!\bus)|united states|america|australia|canada|china|south africa|nepal|pakistan|bangladesh|virginia|uk|england)\b/i;
 const COMMON = new Set(['mine', 'min', 'miner', 'mineral', 'government', 'central', 'stat', 'work', 'employ', 'work', 'establish'].map(stem));
 
 export function search(index, question, limit = 5) {
@@ -204,11 +222,15 @@ export function search(index, question, limit = 5) {
     if (number) return { kind: 'none', terms: [], results: [], reason: 'number', number };
   }
 
-  const groups = ideas(asked.replace(/\b(mmdr|osh)\b/gi, ' '));
+  const outside = asked.match(OUTSIDE)?.[0];
+  if (outside) return { kind: 'none', terms: [], results: [], reason: 'outside', outside };
+  const groups = ideas(asked.replace(/\b(mmdr|osh)\b/gi, ' '), index.mend);
   if (!groups.length) return { kind: 'none', terms: [], results: [], reason: 'empty' };
   for (const g of groups) {
-    // An idea weighs by how few paragraphs hold any of its forms; one the laws never use counts in full.
+    // An idea weighs by how few paragraphs hold any of its forms; one the laws never use counts as an ordinary one.
     g.weight = index.rarity([...g.any.keys()]);
+    g.known = [...g.any.keys()].some((w) => index.df.has(w));
+    if (!g.known) g.weight = 3.2;
     if (COMMON.has(g.own)) g.weight *= 0.35;
   }
   const total = groups.reduce((a, g) => a + g.weight, 0);
@@ -219,18 +241,22 @@ export function search(index, question, limit = 5) {
   const scored = [];
   for (const b of index.blocks) {
     if (which && b.s.law.id !== which) continue;
-    let score = 0, covered = 0, titled = 0;
+    let score = 0, covered = 0, titled = 0, plain = 0, hits = 0;
     for (const g of groups) {
       let best = 0, hit = 0;
       for (const [w, weight] of g.any) {
+        if (b.plain.has(w)) plain = Math.max(plain, weight);
         const tf = b.tf.get(w);
         if (!tf) continue;
         const gain = weight * (tf * 2.2) / (tf + 1.2 * (0.35 + 0.65 * b.length / index.average));
         best = Math.max(best, gain);
         hit = Math.max(hit, weight);
       }
-      score += best * g.weight;
-      covered += hit * g.weight;
+      const said = plain;
+      plain = 0;
+      score += Math.max(best, said) * g.weight + 0.9 * said * g.weight;
+      covered += Math.max(hit, said) * g.weight;
+      if (Math.max(hit, said) && !COMMON.has(g.own)) hits++;
       if ([...g.any.keys()].some((w) => b.title.has(w))) titled += g.weight;
     }
     if (!score) continue;
@@ -250,18 +276,19 @@ export function search(index, question, limit = 5) {
       score *= defines && exact ? 3 : 0.6;
     }
     if (chapter === 'SCHEDULES' && !has(['royalti', 'schedul', 'rat', 'rent', 'list', 'diseas', 'critic', 'strateg', 'captiv'].map(stem))) score *= 0.75;
-    scored.push({ b, score, share });
+    scored.push({ b, score, share, hits });
   }
   scored.sort((a, b) => b.score - a.score);
   const top = scored[0];
   const terms = [...new Set(groups.flatMap((g) => [...g.any.keys()]))];
-  if (!top || (Math.max(...scored.slice(0, 3).map((r) => r.share)) < 0.58 && !(pinned(top.b) && top.share > 0.4))) {
-    const missing = groups.filter((g) => ![...g.any.keys()].some((w) => index.df.has(w))).map((g) => g.word);
-    return { kind: 'none', terms, results: [], reason: 'words', missing };
-  }
+  // Sure when most of the question is covered; a guess, and called one, when two or more of its ideas are.
+  const ahead = scored.slice(0, 3), share = Math.max(0, ...ahead.map((r) => r.share));
+  const sure = ahead.some((r) => r.share >= 0.58 && (r.hits >= 2 || r.share > 0.9)) || (top && pinned(top.b) && top.share > 0.4);
+  const guess = ahead.some((r) => r.hits >= 2 && r.share >= LEAST);
+  if (!sure && !guess) return { kind: 'none', terms, results: [], reason: 'words', missing: groups.filter((g) => !g.known).map((g) => g.word) };
   const results = [];
   for (const { b, score, share } of scored) {
-    if (score < top.score * 0.45 || share < 0.4) continue;
+    if (score < top.score * 0.45 || share < (sure ? 0.4 : LEAST * 0.8)) continue;
     const same = results.find((r) => r.s === b.s);
     if (same) { if (same.blocks.length < 2 && score > top.score * 0.7) same.blocks.push(b); continue; }
     if (results.length === limit) continue;
@@ -277,7 +304,7 @@ export function search(index, question, limit = 5) {
     r.best = rank.filter((x) => x.v && x.v >= rank[0].v * 0.75).slice(0, 3).map((x) => x.p.i);
     delete r.blocks;
   }
-  return { kind: 'answer', terms, results };
+  return { kind: sure ? 'answer' : 'guess', terms, results };
 }
 
 // Facts about the two laws that their own text cannot say.

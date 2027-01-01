@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { PLAIN } from '../web/plain.js';
 import { build, search, notes, places } from '../web/search.js';
 const index = build(JSON.parse(readFileSync(new URL('../web/laws.json', import.meta.url), 'utf8')));
 const ask = (q) => search(index, q);
@@ -8,7 +9,8 @@ const ids = (q) => ask(q).results.map((r) => r.s.id);
 const read = (name) => readFileSync(new URL(name, import.meta.url), 'utf8').split('\n').filter((l) => l.includes('|')).map((l) => l.trim().split('|'));
 
 // Each line: question | accepted sections, or none.
-for (const [file, first, three] of [['questions.txt', 0.9, 0.98]]) {
+// questions.txt was written with the search in view; questions-unseen.txt by someone who had read only the laws.
+for (const [file, first, three] of [['questions.txt', 0.94, 0.98], ['questions-unseen.txt', 0.88, 0.9]]) {
   test(`${file}: the right section comes up`, () => {
     let one = 0, top = 0;
     const list = read(`./${file}`), wrong = [];
@@ -43,6 +45,19 @@ test('a section asked for by number is opened', () => {
   assert.deepEqual(ids('Section 67').sort(), ['osh-67']);
   assert.deepEqual(ids('section 10').sort(), ['mmdr-10', 'osh-10']);
   assert.equal(ask('section 999 of the OSH code').reason, 'number');
+});
+
+test('a law it does not hold is named, and ordinary words are not mistaken for one', () => {
+  assert.equal(ask('income tax on royalty').reason, 'outside');
+  assert.equal(ask('can you tell us about overtime').kind, 'answer');
+  for (const q of ['how to cook biryani', 'train timings from ranchi to delhi', 'how many detonators can a shotfirer carry', 'who is the prime minister']) assert.equal(ask(q).kind, 'none', q);
+});
+
+test('a slip of the finger is forgiven', () => assert.equal(ids('punishment for not apointing a mine maneger')[0], 'osh-105'));
+
+test('every plain description belongs to a section', () => {
+  const known = new Set(index.sections.map((s) => s.id));
+  for (const id of Object.keys(PLAIN)) assert.ok(known.has(id), id);
 });
 
 test('odd input is answered calmly', () => {

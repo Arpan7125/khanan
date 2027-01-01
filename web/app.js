@@ -96,15 +96,16 @@ function answer(question) {
       number: `There is no section ${found.number} in ${/mmdr|osh/i.test(question) ? 'that law' : 'these two laws'}.`,
       empty: 'Please ask with a few more words, for example “Who pays for a worker’s medical check-up?”',
       words: 'I could not find this in the two laws.',
+      outside: `“${found.outside}” is a matter for other laws, which Khanan does not hold.`,
     }[found.reason];
-    $('status').textContent = why + (found.missing?.length ? ` They never mention ${found.missing.slice(0, 3).map((w) => `“${w}”`).join(', ')}.` : '');
+    $('status').textContent = why + (found.missing?.length ? ` No section here covers ${found.missing.slice(0, 3).map((w) => `“${w}”`).join(', ')}.` : '');
     $('view').replaceChildren(...info, el('div', { className: 'page' },
       el('p', { textContent: 'Khanan covers mining leases, licences, royalty and illegal mining, and the safety, hours, leave and health of mine workers. It does not hold tax, labour-wage or company law, or the detailed mining rules.' }),
       el('ul', {}, ...TRIES.map((t) => el('li', {}, el('a', { href: askLink(t), textContent: t }))))));
     return;
   }
   const n = found.results.length;
-  $('status').textContent = found.kind === 'section' ? 'Here is the section you named.' : n === 1 ? 'One section speaks to this.' : `${n} sections speak to this, closest first.`;
+  $('status').textContent = found.kind === 'guess' ? 'I am not sure the two laws answer this. These sections come closest.' : found.kind === 'section' ? 'Here is the section you named.' : n === 1 ? 'One section speaks to this.' : `${n} sections speak to this, closest first.`;
   const [top, ...rest] = found.results.map((r, i) => card(r, found.terms, i === 0));
   $('view').replaceChildren(top, ...info, ...rest);
 }
