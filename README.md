@@ -2,6 +2,8 @@
 
 Ask a question about mining in India and read the exact words of the law, with the section to cite.
 
+**Live demo:** https://arpan7125.github.io/khanan/
+
 ![An answer about illegal mining, with the matching block lit in the 3D pit](docs/screenshot.png)
 
 It holds every section and schedule of two laws, 218 in all:
@@ -39,7 +41,7 @@ To rebuild the law data, download both PDFs and run `python -I tools/extract.py 
 ## Limits
 
 - English questions only.
-- Measured on 100 questions written by someone who had read the laws but not the search code: the right section came first for about nine in ten of the 76 the laws answer. Half of those questions were looked at while improving it. `npm test` prints the current figures.
+- It can be wrong. On 60 new questions written by an independent checker (an AI agent that had not seen the search code), the right section came first for 37 of the 46 the laws answer, and 4 of the 14 they do not answer got a confident answer. The misses were then fixed, so expect about eight in ten on new questions. `npm test` prints the figures for the older question lists, which are higher because the search was tuned on them.
 - The Acts' opening titles and the footnotes of the official copies are not included. One remark in square brackets, at coal in the royalty table, is Khanan's own.
 - Fixed editions: changes after the dates above are not in it.
 - It finds passages; it does not reason about a case.

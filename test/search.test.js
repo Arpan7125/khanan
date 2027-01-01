@@ -41,11 +41,17 @@ test('questions a reviewer found answered wrongly', () => {
     ['Can a 16 year old work?', 'osh-70', '70(2)'], ['Maximum area for a coal lease?', 'mmdr-6', '6(1)(b)'],
     ['Fine for mining without a licence?', 'mmdr-21', '21(1)'], ['Can I appeal a cancelled lease?', 'mmdr-30', ''],
     ['How do I apply for a mining lease?', 'mmdr-10', '10(1)'], ['What is a mine?', 'osh-2', '2(1)(zl)'],
+    ['Will the inspector tell my employer my name if I complain?', 'osh-39', '39(3)'], ['Who makes the rules about explosives in mines?', 'osh-136', '136(i)'],
+    ['Can the state set up check posts to stop illegal sand transport?', 'mmdr-23c', '23C(2)(a)'], ['Who counts as family of a worker?', 'osh-2', '2(1)(x)'],
+    ['Is fencing of abandoned pits required?', 'osh-136', '136(za)'], ['Can I refuse to go down if the roof looks unsafe?', 'osh-14', '14(2)'],
+    ['How many days of work before paid leave?', 'osh-32', '32(1)(i)'], ['Can the owner be his own manager?', 'osh-67', '67(1), proviso'],
+    ['The contractor left without paying our wages', 'osh-55', ''], ['Is an open cast quarry a mine?', 'osh-2', '2(1)(zl)(iv)'],
   ]) {
     const r = ask(q).results[0];
     assert.equal(r?.s.id, id, q);
     if (at) assert.ok(r.best.some((i) => r.parts.find((p) => p.i === i).where === `section ${at}`), `${q}: ${r.best.map((i) => r.parts.find((p) => p.i === i).where)}`);
   }
+  for (const q of ['How do I register a trade union?', 'How do I apply for a job in Coal India?', 'Which state produces the most iron ore?', 'How much will I be paid per acre when my land is acquired for a coal mine?']) assert.equal(ask(q).kind, 'none', q);
   for (const q of ['Can trade unions send a member to the safety committee?', 'Can a UK company get a mining lease?', 'What happens to traffic in a mine?']) assert.notEqual(ask(q).reason, 'outside', q);
   assert.ok(notes('How many hours can a miner work?', ask('How many hours can a miner work?').results).some((n) => /left to government rules/.test(n.text)));
 });
@@ -63,6 +69,12 @@ test('places follow the numbering, with provisos and explanations named', () => 
   assert.ok(where('mmdr', '21').includes('section 21(4-A)'));
   assert.ok(where('mmdr', '6').includes('section 6(1)(b), proviso'));
   for (const w of ['(w)', '(zl)', '(zzj)', '(zzl)']) assert.ok(where('osh', '2').includes(`section 2(1)${w}`), w);
+  for (const w of ['(t), proviso (g)', '(l), proviso', '(v), second proviso', '(x), Explanation', '(zq), Explanation 2 (ii)', '(zs), proviso', '(zzj), second proviso']) assert.ok(where('osh', '2').includes(`section 2(1)${w}`), w);
+  assert.equal(where('osh', '25').filter((w) => w === 'section 25(1), proviso (i)').length, 1);
+  assert.ok(where('osh', '25').includes('section 25(1), second proviso (i)'));
+  for (const [law, n] of [['osh', '70'], ['osh', '79'], ['mmdr', '21']]) assert.ok(where(law, n).includes(`section ${n}, Explanation`), n);
+  assert.ok(where('mmdr', '6').includes('section 6(1)(c), proviso'));
+  assert.ok(where('mmdr', '10a').includes('section 10A(2)(d), proviso'));
   assert.ok(where('mmdr', '8a').includes('section 8A(7A)'));
 });
 

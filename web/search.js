@@ -44,13 +44,29 @@ const SAME = {
 // An index made by hand: common subjects and the place that settles them, down to
 // the paragraph where that is known. It lifts that place, the rest of the ranking still counts.
 const TOPICS = [
+  [/(complain|report|whistle).*(name|identity|secret|anonym)|(name|identity|secret|anonym).*(complain)/, 'osh-39(3)'],
+  [/explosive.*(rule|regulat|stor|handl|use)|(rule|regulat).*explosive/, 'osh-136(i)'],
+  [/check[- ]?posts?|weigh[- ]?bridge/, 'mmdr-23c(2)(a)'],
+  [/(who|what).*(count|includ|mean|is|are).*\bfamily\b.*(worker)?\W*$/, 'osh-2(1)(x)'],
+  [/fenc(e|ing).*(abandon|pit|quarr|shaft|mine)/, 'osh-136(za)'],
+  [/refus.*(go down|work|enter|unsafe|danger|roof)|(roof|unsafe|danger).*(refuse|stop work)/, 'osh-14(2)'],
+  [/(clean|sweep|sanitation|security guard|canteen|gardening).*(contract)|contract.*(clean|sweep|sanitation|security guard)/, 'osh-57 osh-2(1)(p)'],
+  [/(allowance|bonus|overtime|what).*(part of|count|includ|mean).*\bwages?\b/, 'osh-2(1)(zzj)'],
+  [/(open ?cast|quarry).*(is|are|count|treated|called).*\bmines?\b|\bis an? (open ?cast|quarry)/, 'osh-2(1)(zl)(iv)'],
+  [/(how many|days).*(work|before).*(paid|annual|earned) leave/, 'osh-32(1)(i)'],
+  [/wages?.*(shut|clos|stop|prohibit).*|(shut|clos|stop|prohibit).*wages?/, 'osh-38(1)(B)(e)'],
+  [/owner.*(own|himself|also|same).*manager|(own|also).*manager/, 'osh-67(1),_proviso'],
+  [/\b(truck|vehicle|tractor|dumper|lorry|lorries).*(illegal|stolen|sand|seiz|caught|without)|(seiz|confiscat).*(truck|vehicle|tractor|tool)/, 'mmdr-21(4)'],
+  [/(family|heirs?|victim).*\bfine\b|\bfine\b.*(family|heirs?|victim)/, 'osh-103(1),_proviso'],
+  [/(old|existing|before 2015).*(lease|holder).*(district|foundation|dmf)/, 'mmdr-9b(6)'],
+  [/safety officer/, 'osh-22(2)'],
   [/(fine|penalt|punish|jail|prison).*(mining|dig|extract|quarry).{0,20}(without|illegal)|(without|illegal).*(mining|dig|extract|quarry).*(fine|penalt|punish|jail|prison)/, 'mmdr-21(1)'],
   [/^\W*what (is|counts as|does|do you mean by) (a |an |the )?(word )?["“]?mines?["”]?( mean)?\W*$/, 'osh-2(1)(zl)'],
   [/hours?.*(week|weekly)|(week|weekly).*hours?/, 'osh-25(1)(b) osh-26'],
   [/(hours?|long).*(underground|below ?ground)|(underground|below ?ground).*(hours?|long)/, 'osh-25(1),_proviso_(i)'],
   [/(time limit|how (soon|long|quick)|when|within|deadline).*(report|notice|notif|inform|tell).*(death|died|fatal|accident)/, 'osh-10(1)'],
   [/\b1[4-7][- ]?(years?|yrs?)?[- ]?old|(minimum|lowest) age|(sixteen|seventeen|fifteen|fourteen)[- ]years?/, 'osh-70(1) osh-70(2)'],
-  [/(illegal|unlawful|without (a |any )?(licen[cs]e|lease|permission|permit)).*(min(e|es|ing|erals?)|sand|transport|quarry)|(sand|mineral|mining) (mafia|theft)|steal.*(sand|mineral|coal|ore)/, 'mmdr-21(1)'],
+  [/^(?!.*(check|weigh)).*((illegal|unlawful|without (a |any )?(licen[cs]e|lease|permission|permit)).*(min(e|es|ing|erals?)|sand|transport|quarry)|(sand|mineral|mining) (mafia|theft)|steal.*(sand|mineral|coal|ore))/, 'mmdr-21(1)'],
   [/(vehicle|truck|tractor|machine|tool|equipment).*(seiz|confiscat|impound|taken away)|(seiz|confiscat|impound).*(vehicle|truck|tractor|machine|tool|equipment)/, 'mmdr-21(4)'],
   [/hours.*(day|daily|work|shift)|(how long|how many hours).*(work|shift)|working hours|hours.*miner/, 'osh-25(1)(a)'],
   [/overtime|extra (hours|wages|pay)/, 'osh-27'],
@@ -145,7 +161,20 @@ export function places(section) {
   if (section.kind === 'schedule') return schedulePlaces(section);
   const out = [], parts = section.parts;
   const definitions = section.title === 'Definitions';
-  let stack = [], block = -1;
+  let stack = [], block = -1, clauseProviso = false;
+  const asides = new Map();
+  // The marks that come after paragraph i in the same sub-section.
+  const later = (i) => {
+    const next = [];
+    if (definitions && /[—–:-]$/.test(parts[i][0])) return next;  // the marks that follow are its own list
+    for (const [t, , d] of parts.slice(i + 1)) {
+      const m = marksOf(t);
+      if (/^\d/.test(m[0] || '') || (definitions && d === 1)) break;
+      next.push(...m);
+    }
+    return next;
+  };
+  const clause = (s) => !s.aside && s.kind !== 'number';
   const upTo = (test) => stack.slice(0, stack.findLastIndex(test) + 1);
   for (const [i, [text, page, depth]] of parts.entries()) {
     const marks = marksOf(text);
@@ -160,36 +189,39 @@ export function places(section) {
     }
     const aside = /^Provided/.test(text) ? 'proviso' : /^Explanation/.test(text) ? 'Explanation' : '';
     if (aside) {
-      const clause = (s) => !s.aside && s.kind !== 'number';
       if (/^Explanation \d/.test(text) && stack.some((s) => s.aside)) stack = stack.slice(0, stack.findIndex((s) => s.aside));
-      else if (/purposes? of this section/.test(text)) stack = [];
+      else if (/purposes? of this section|^Explanation.*\b(in|of) this section/i.test(text)) stack = [];
       else if (/purposes? of this sub-section/.test(text)) stack = stack.filter((s) => s.kind === 'number');
+      else if (term && depth === 2 && !later(i).some((m) => stack.slice(2).some((s) => clause(s) && follows(s, m)))) stack = [];  // the whole definition
       else if (depth !== undefined) stack = stack.filter((s) => s.depth <= depth && !(s.aside && s.depth >= depth));
       else {
-        const next = [];
-        for (const [t] of parts.slice(i + 1)) {
-          const m = marksOf(t);
-          if (/^\d/.test(m[0] || '')) break;
-          next.push(...m);
-        }
+        const next = later(i);
         const held = stack.findIndex((s) => s.aside);
         const open = held < 0 ? stack : stack.slice(0, held);
         const last = open.findLastIndex((s) => clause(s) && (next.some((m) => follows(s, m)) || /purposes? of this clause/.test(text)));
-        stack = last < 0 ? open.filter((s) => s.kind === 'number') : open.slice(0, last + 1);
+        // Where earlier clauses have provisos of their own, the last one has too.
+        if (last >= 0) clauseProviso = true;
+        stack = last >= 0 ? open.slice(0, last + 1) : clauseProviso && aside === 'proviso' ? open.slice(0, open.findIndex(clause) + 1) : open.filter((s) => s.kind === 'number');
       }
-      stack = [...stack, { aside, depth }];
+      if (aside) stack = [...stack, { aside, depth, opens: /[—–:-]$/.test(text), number: text.match(/^Explanation ([IVX]+|\d)\b/)?.[1] }];
     } else if (!marks.length && i) {
       const held = stack.findLastIndex((s) => s.aside);
-      stack = depth !== undefined ? stack.filter((s) => s.depth <= depth) : held >= 0 ? stack.slice(0, held + 1) : upTo((s) => s.kind === 'number');
+      const next = marksOf(parts[i + 1]?.[0] || '')[0];
+      const open = depth !== undefined && next ? stack.findIndex((s) => clause(s) && follows(s, next)) : -1;
+      // Closing words stand at the margin, but belong to the clause whose list they close.
+      if (term && held >= 0 && stack[held].opens) stack = stack.slice(0, held + 1);
+      else if (!term && open >= 0 && stack.length > open + 1) stack = stack.slice(0, open + 1);
+      else stack = depth !== undefined ? stack.filter((s) => s.depth <= depth) : held >= 0 ? stack.slice(0, held + 1) : upTo((s) => s.kind === 'number');
     }
     if (marks.length && depth !== undefined) {  // a clause no deeper than a proviso or explanation has left it
       const over = stack.findIndex((s) => s.aside && s.depth >= depth);
-      if (over >= 0) stack = stack.slice(0, over);
+      const inside = over >= 0 && ((['a', 'i'].includes(marks[0]) && stack.at(-1).opens) || stack.slice(over + 1).some((s) => s.depth === depth && follows(s, marks[0])));
+      if (over >= 0 && !inside) stack = stack.slice(0, over);
     }
     if (term && !/^\d/.test(marks[0] || '')) stack = [...term, ...stack.filter((s) => !term.includes(s) && s.kind !== 'number')];
     for (const [k, mark] of marks.entries()) {
       const own = depth === undefined ? undefined : depth + k;
-      if (/^\d/.test(mark)) { stack = [{ kind: 'number', mark, depth: own }]; fresh = true; continue; }
+      if (/^\d/.test(mark)) { stack = [{ kind: 'number', mark, depth: own }]; fresh = true; clauseProviso = false; continue; }
       const before = i && !k ? parts[i - 1][0] : text.slice(0, text.indexOf(`(${mark})`));
       const begins = mark === 'i' && /([—–:-]|namely)\s*$/.test(before);  // a list starts after a dash or a colon
       const at = begins ? -1 : stack.findLastIndex((s) => follows(s, mark));
@@ -203,6 +235,12 @@ export function places(section) {
         stack = [...stack, { kind, mark, depth: own }];
       }
       if (definitions && stack.length === 1) fresh = true;
+    }
+    if (aside) {  // tells a second proviso from the first
+      const me = stack.at(-1), at = label(section, stack.slice(0, -1)) + aside;
+      asides.set(at, (asides.get(at) || 0) + 1);
+      const n = asides.get(at);
+      me.aside = me.number ? `Explanation ${me.number}` : n > 1 && aside === 'proviso' ? `${['second', 'third', 'fourth', 'fifth'][n - 2]} proviso` : aside;
     }
     if (fresh) block++;
     out.push({ i, text, page, block, where: label(section, stack) });
@@ -291,7 +329,7 @@ const NUMBERED = /(?<![’'\w])(?:[Ss](?:ection|ec|ECTION|EC)s?\.?|[Ss]\.)\s*(\d
 const ORDINAL = /\b(first|second|third|fourth|fifth|sixth|seventh|eighth)\s+schedule\b/i;
 const LEAST = 0.36;
 // Subjects that other laws settle. Their words also occur here, so without this list they would bring up a wrong section.
-const OUTSIDE = /\b(income tax|gst|tds|customs duty|provident fund|epf|esic?|gratuity|bonus|minimum wages?|maternity|divorce|marriage|passport|visa|aadhaar card|pan card|driving licen[cs]e|traffic (fine|challan|police|rules?|signal)|bail|trademark|patent|copyright|cricket|bitcoin|crypto|stock market|share price|employees?'? compensation|workmen'?s compensation|industrial disputes?|land acquisition|forest clearance|forest (conservation )?act|environmental? (clearance|impact)|msha|osha|(in|under) (the )?(usa?|u\.s\.a?\.?|united states|america|australia|canada|china|south africa|nepal|pakistan|bangladesh|uk|england)(?=\W*$| (law|mines?)))\b/i;
+const OUTSIDE = /\b(income tax|gst|tds|customs duty|provident fund|epf|esic?|gratuity|bonus|minimum wages?|maternity|divorce|marriage|passport|visa|aadhaar card|pan card|driving licen[cs]e|traffic (fine|challan|police|rules?|signal)|bail|trademark|patent|copyright|cricket|bitcoin|crypto|stock market|share price|employees?'? compensation|workmen'?s compensation|industrial disputes?|(register|form|join|start) a (trade )?union|trade union regist\w*|strikes?|jobs? in|job vacanc\w+|recruitment|vacanc(y|ies)|land acquisition|acquired land|land (is|was|gets?) (acquired|taken)|per acre|which state (produce|has|is)\w*|(largest|biggest|top) producer|forest clearance|forest (conservation )?act|environmental? (clearance|impact)|msha|osha|(in|under) (the )?(usa?|u\.s\.a?\.?|united states|america|australia|canada|china|south africa|nepal|pakistan|bangladesh|uk|england)(?=\W*$| (law|mines?)))\b/i;
 const COMMON = new Set(['mine', 'min', 'miner', 'mineral', 'government', 'central', 'stat', 'work', 'employ', 'work', 'establish'].map(stem));
 
 export function search(index, question, limit = 5) {

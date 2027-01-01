@@ -216,8 +216,8 @@ TYPED = {
         ('2. Sale of mineral more than twenty-five per cent and up to fifty per cent. of annual production: Equivalent to fifty per cent. of the royalty payable', 65),
         ('(iii) For coal and lignite:', 65),
         ('1. (i) Captive coal and lignite mines, auctioned for power sector through reverse bidding under the Coal Mines (Special Provisions) Act, 2015 (11 of 2015): Equivalent to two hundred per cent. of the royalty payable', 65),
-        ('(ii) Captive coal and lignite mines allocated through allotment route other than mines covered under item no. (iv): ' + ROYALTY, 65),
-        ('(iii) Captive coal and lignite mines allocated through auction route other than mines covered under item nos. (i) and (iv): ' + ROYALTY, 65),
+        ('(ii) Captive coal and lignite mines allocated through allotment route [other than mines covered under item no. (iv)]: ' + ROYALTY, 65),
+        ('(iii) Captive coal and lignite mines allocated through auction route [other than mines covered under item nos. (i) and (iv)]: ' + ROYALTY, 65),
         ('(iv) For captive coal and lignite mines that were auctioned and allotted with condition allowing sale of coal up to twenty-five per cent. of annual production: (a) for sale of coal up to twenty-five per cent of annual production: Additional amount payable as per the condition mentioned in the tender document or allotment document; (b) for sale of coal more than twenty-five per cent. and up to fifty per cent of annual production: Fifty per cent. of the royalty payable', 65),
     ],
     'Eighth Schedule': [
